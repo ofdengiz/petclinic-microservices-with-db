@@ -1,9 +1,8 @@
 # petclinic-microservices-with-db
 
-Jenkins CI/CD for the Spring PetClinic microservices on AWS: every build is
-packaged as a Helm chart, versioned with the build number, published to an S3
-Helm repository, and promoted through nightly, QA, staging and production
-pipelines.
+Jenkins CI/CD for the Spring PetClinic microservices on AWS. Separate nightly,
+QA, staging and production pipelines build the services, push images to Amazon
+ECR, and deploy a Helm chart versioned with the build number.
 
 ## Architecture
 
@@ -13,8 +12,8 @@ pipelines.
 | --- | --- |
 | `jenkinsfile-petclinic-nightly` | Terraform builds a kubeadm cluster on EC2, Ansible bootstraps it, the app is deployed and the Selenium suite runs against it |
 | `jenkinsfile-petclinic-weekly-qa` | Builds and tags images in ECR and deploys the chart to the QA cluster on Amazon EKS |
-| `jenkinsfile-petclinic-staging` | Deploys the chart to a Rancher-managed cluster with `helm upgrade` |
-| `jenkinsfile-petclinic-prod` | Releases the same chart to production |
+| `jenkinsfile-petclinic-staging` | Builds and tags staging images and deploys the chart to a Rancher-managed cluster |
+| `jenkinsfile-petclinic-prod` | Builds and tags production images and deploys the chart to the production namespace |
 
 Prometheus scrapes the Spring Boot Actuator endpoints and Grafana shows
 per-service latency, request rates and business metrics.
@@ -29,9 +28,10 @@ Grafana
 
 ## Design decisions
 
-**One artifact, promoted.** Images are built once per build and tagged in ECR;
-later stages deploy that tag rather than rebuilding, so production runs what
-QA tested.
+**One pipeline per environment.** Each pipeline runs the Maven build and unit
+tests, builds its own images, and tags them in ECR with the build number, so
+environments can be released independently and a running image traces back to
+one build.
 
 **Charts are versioned like code.** Each build stamps its number into
 `Chart.yaml`, packages the chart and pushes it to an S3-backed Helm repository,
