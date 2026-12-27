@@ -5,29 +5,6 @@ metadata:
 data:
 {{ (.Files.Glob "files/config/*").AsConfig | indent 2 }}
 ---
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: prometheus
-data:
-{{ (.Files.Glob "files/prometheus.yml").AsConfig | indent 2 }}
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: grafana
-data:
-{{ (.Files.Glob "files/grafana.ini").AsConfig | indent 2 }}
----
-{{- range tuple "datasources" "providers" "dashboards" }}
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: grafana-{{ . }}
-data:
-{{ ($.Files.Glob (printf "files/%s/*" .)).AsConfig | indent 2 }}
----
-{{- end }}
 # Demo database: its data is lost when the pod is replaced. Production needs RDS.
 apiVersion: v1
 kind: Service
@@ -69,6 +46,30 @@ spec:
             requests: { cpu: 100m, memory: 400Mi }
             limits: { memory: 768Mi }
 ---
+{{- if .Values.monitoring }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus
+data:
+{{ (.Files.Glob "files/prometheus.yml").AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana
+data:
+{{ (.Files.Glob "files/grafana.ini").AsConfig | indent 2 }}
+---
+{{- range tuple "datasources" "providers" "dashboards" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-{{ . }}
+data:
+{{ ($.Files.Glob (printf "files/%s/*" .)).AsConfig | indent 2 }}
+---
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata:
@@ -181,3 +182,4 @@ spec:
           configMap: { name: grafana-providers }
         - name: dashboards
           configMap: { name: grafana-dashboards }
+{{- end }}

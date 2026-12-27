@@ -82,7 +82,7 @@ resource "aws_eks_access_policy_association" "jenkins" {
   policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
   access_scope {
     type       = "namespace"
-    namespaces = ["petclinic"]
+    namespaces = ["petclinic", "petclinic-staging", "petclinic-prod"]
   }
 }
 

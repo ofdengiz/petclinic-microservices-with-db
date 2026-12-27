@@ -2,6 +2,10 @@
 imageRepo: ""
 imageTag: ""
 
+# Prometheus, Grafana and Zipkin run in QA only.
+monitoring: true
+cpuRequest: 100m
+
 # waitFor makes a service start only after the ones it needs.
 services:
   config-server:     { port: 8888, waitFor: [] }

@@ -17,6 +17,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ $name }}
+  labels: { app.kubernetes.io/part-of: petclinic-app }
 spec:
   replicas: 1
   selector:
@@ -72,7 +73,7 @@ spec:
             tcpSocket: { port: {{ $s.port }} }
             periodSeconds: 20
           resources:
-            requests: { cpu: 100m, memory: 400Mi }
+            requests: { cpu: {{ $.Values.cpuRequest }}, memory: 400Mi }
             limits: { memory: 640Mi }
           {{- if eq $name "config-server" }}
           volumeMounts:
