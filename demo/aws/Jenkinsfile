@@ -74,7 +74,11 @@ pipeline {
             }
         }
     }
+    // The same image moves on: QA, then staging, then production.
     post {
+        success {
+            build job: 'petclinic-staging', wait: false
+        }
         always {
             sh 'docker logout ${ECR_REPO%%/*} || true'
         }

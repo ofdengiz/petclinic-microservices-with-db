@@ -1,4 +1,5 @@
-// Moves the version that runs in staging to production, after an approval.
+// Moves the version that runs in staging to production.
+// Starts when petclinic-staging succeeds, then waits for an approval.
 pipeline {
     agent any
     options {

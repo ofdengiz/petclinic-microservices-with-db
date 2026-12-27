@@ -1,4 +1,4 @@
-// Moves the version that runs in QA to staging. Started by a person.
+// Moves the version that runs in QA to staging. Starts when petclinic-ci succeeds.
 pipeline {
     agent any
     options {
@@ -33,6 +33,12 @@ pipeline {
                     sh 'bash demo/aws/pipelines/smoke-test.sh petclinic-staging'
                 }
             }
+        }
+    }
+    // Production starts next and waits for a person to approve it.
+    post {
+        success {
+            build job: 'petclinic-prod', wait: false
         }
     }
 }
