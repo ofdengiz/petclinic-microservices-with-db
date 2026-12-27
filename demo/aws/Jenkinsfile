@@ -32,6 +32,11 @@ pipeline {
                 }
             }
         }
+        stage('Security Gate') {
+            steps {
+                sh 'bash demo/aws/pipelines/security-scan.sh'
+            }
+        }
         stage('Build Docker Images') {
             steps {
                 sh '''

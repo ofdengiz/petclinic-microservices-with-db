@@ -1,0 +1,20 @@
+# Old libraries with critical vulnerabilities that this 2018 sample app already has.
+# They are accepted for the demo only. The real fix is to upgrade Spring Boot.
+# A library that is not on this list stops the pipeline.
+jackson-databind 2.9.7
+netty-codec-http 4.1.31.Final
+netty-handler 4.1.31.Final
+spring-beans 5.1.3.RELEASE
+spring-boot-actuator-autoconfigure 2.1.1.RELEASE
+spring-boot-autoconfigure 2.1.1.RELEASE
+spring-boot-starter-web 2.1.1.RELEASE
+spring-boot-starter-webflux 2.1.1.RELEASE
+spring-cloud-config-server 2.1.0.RELEASE
+spring-web 5.1.3.RELEASE
+spring-webflux 5.1.3.RELEASE
+spring-webmvc 5.1.3.RELEASE
+thymeleaf 3.0.11.RELEASE
+thymeleaf-spring5 3.0.11.RELEASE
+tomcat-embed-core 9.0.13
+tomcat-embed-websocket 9.0.13
+xstream 1.4.10
