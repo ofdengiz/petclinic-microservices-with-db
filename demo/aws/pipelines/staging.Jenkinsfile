@@ -37,6 +37,9 @@ pipeline {
     }
     // Production starts next and waits for a person to approve it.
     post {
+        failure {
+            sh 'bash demo/aws/pipelines/notify.sh'
+        }
         success {
             build job: 'petclinic-prod', wait: false
         }

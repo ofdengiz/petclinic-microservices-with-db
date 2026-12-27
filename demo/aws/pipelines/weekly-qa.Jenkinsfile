@@ -46,4 +46,9 @@ pipeline {
             }
         }
     }
+    post {
+        failure {
+            sh 'bash demo/aws/pipelines/notify.sh'
+        }
+    }
 }
