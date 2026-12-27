@@ -1,0 +1,201 @@
+name: petclinic-demo
+
+services:
+  mysql-server:
+    image: mysql:5.7
+    environment:
+      MYSQL_ROOT_PASSWORD: petclinic
+      MYSQL_DATABASE: petclinic
+    mem_limit: 512m
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysql -h127.0.0.1 -uroot -ppetclinic -e 'select 1' petclinic"]
+      interval: 5s
+      retries: 30
+
+  config-server:
+    image: petclinic-config-server:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: config-server
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8888:8888"
+    environment:
+      SPRING_PROFILES_ACTIVE: native
+      SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCH_LOCATIONS: file:/config-repo
+    volumes:
+      - ./config:/config-repo:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8888"]
+      interval: 5s
+      retries: 40
+
+  discovery-server:
+    image: petclinic-discovery-server:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: discovery-server
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8761:8761"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,mysql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8761"]
+      interval: 5s
+      retries: 40
+    depends_on:
+      config-server:
+        condition: service_healthy
+
+  customers-service:
+    image: petclinic-customers-service:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: customers-service
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,mysql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8081"]
+      interval: 5s
+      retries: 40
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      mysql-server:
+        condition: service_healthy
+
+  visits-service:
+    image: petclinic-visits-service:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: visits-service
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8082:8082"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,mysql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8082"]
+      interval: 5s
+      retries: 40
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      mysql-server:
+        condition: service_healthy
+      # visits has a foreign key to the pets table, which customers-service creates
+      customers-service:
+        condition: service_healthy
+
+  vets-service:
+    image: petclinic-vets-service:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: vets-service
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8083:8083"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,mysql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8083"]
+      interval: 5s
+      retries: 40
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+      mysql-server:
+        condition: service_healthy
+
+  api-gateway:
+    image: petclinic-api-gateway:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: api-gateway
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,mysql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      retries: 40
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+
+  admin-server:
+    image: petclinic-admin-server:demo
+    build:
+      context: ..
+      dockerfile: demo/Dockerfile
+      args:
+        SERVICE: admin-server
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:9090:9090"
+    environment:
+      SPRING_PROFILES_ACTIVE: docker,mysql
+    healthcheck:
+      test: ["CMD", "bash", "-c", "</dev/tcp/127.0.0.1/9090"]
+      interval: 5s
+      retries: 40
+    depends_on:
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_healthy
+
+  tracing-server:
+    image: openzipkin/zipkin:2.24
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:9411:9411"
+
+  prometheus-server:
+    image: prom/prometheus:v2.4.2
+    mem_limit: 256m
+    volumes:
+      - ../docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9091:9090"
+
+  grafana-server:
+    image: grafana/grafana:9.5.21
+    mem_limit: 256m
+    volumes:
+      - ../docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../docker/grafana/grafana.ini:/etc/grafana/grafana.ini:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  mysql-data:

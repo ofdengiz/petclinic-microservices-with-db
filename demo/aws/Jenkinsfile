@@ -1,0 +1,121 @@
+pipeline {
+    agent any
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        timeout(time: 5, unit: 'HOURS')
+        skipDefaultCheckout()
+    }
+    // Every push to GitHub starts this pipeline through a webhook.
+    triggers {
+        githubPush()
+    }
+    environment {
+        JAVA_HOME  = '/opt/java11'
+        AWS_REGION = 'us-east-1'
+        SERVICES   = 'config-server discovery-server customers-service visits-service vets-service api-gateway admin-server'
+    }
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+        stage('Build and Unit Test') {
+            steps {
+                sh './mvnw -B clean package'
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: '*/target/surefire-reports/*.xml'
+                }
+            }
+        }
+        stage('Build Docker Images') {
+            steps {
+                sh '''
+                    for s in $SERVICES; do
+                        docker build -f demo/Dockerfile --build-arg SERVICE=$s -t "$ECR_REPO:$s-b$BUILD_NUMBER" .
+                    done
+                '''
+            }
+        }
+        stage('Push Images to ECR') {
+            steps {
+                sh '''
+                    aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin ${ECR_REPO%%/*}
+                    for s in $SERVICES; do docker push -q "$ECR_REPO:$s-b$BUILD_NUMBER"; done
+                '''
+            }
+        }
+        stage('Security Scan Results') {
+            steps {
+                sh '''
+                    for s in $SERVICES; do
+                        aws ecr wait image-scan-complete --region $AWS_REGION --repository-name ${ECR_REPO#*/} --image-id imageTag=$s-b$BUILD_NUMBER
+                        echo "$s: $(aws ecr describe-image-scan-findings --region $AWS_REGION --repository-name ${ECR_REPO#*/} --image-id imageTag=$s-b$BUILD_NUMBER --query imageScanFindings.findingSeverityCounts --output json | tr -d '\\n ')"
+                    done
+                '''
+            }
+        }
+        stage('Deploy to EKS (QA)') {
+            environment {
+                KUBECONFIG = "${env.WORKSPACE}/.kubeconfig"
+            }
+            steps {
+                sh '''
+                    aws eks update-kubeconfig --region $AWS_REGION --name petclinic-demo > /dev/null
+                    # --atomic goes back to the previous release if a pod never becomes ready.
+                    /usr/local/bin/helm upgrade --install petclinic demo/chart -n petclinic \
+                        --set imageRepo=$ECR_REPO,imageTag=b$BUILD_NUMBER --atomic --timeout 10m > /dev/null
+                    /usr/local/bin/helm history petclinic -n petclinic --max 3
+                '''
+            }
+        }
+        stage('Smoke Test on QA') {
+            environment {
+                KUBECONFIG = "${env.WORKSPACE}/.kubeconfig"
+            }
+            steps {
+                // New services need a moment to find each other in Eureka.
+                retry(12) {
+                    sleep 10
+                    sh '''
+                        for page in customer/owners vet/vets visit/owners/6/pets/7/visits; do
+                            /usr/local/bin/kubectl exec -n petclinic deploy/api-gateway -c api-gateway -- \
+                                curl -fsS -m 10 -o /dev/null -w "$page %{http_code}\\n" http://localhost:8080/api/$page
+                        done
+                    '''
+                }
+            }
+        }
+        stage('Approve Production') {
+            steps {
+                input message: "Deploy build ${env.BUILD_NUMBER} to ECS production?", ok: 'Approve'
+            }
+        }
+        stage('Deploy to ECS') {
+            steps {
+                sh '''
+                    IMAGE="$ECR_REPO:customers-service-b$BUILD_NUMBER"
+                    aws ecs describe-task-definition --region $AWS_REGION --task-definition petclinic-demo-customers --query taskDefinition --output json |
+                      jq --arg image "$IMAGE" '
+                        .containerDefinitions |= map(if .name == "customers-service" then .image = $image else . end)
+                        | {family, networkMode, requiresCompatibilities, cpu, memory, executionRoleArn, containerDefinitions}' > task.json
+                    TASK=$(aws ecs register-task-definition --region $AWS_REGION --cli-input-json file://task.json --query taskDefinition.taskDefinitionArn --output text)
+                    aws ecs update-service --region $AWS_REGION --cluster petclinic-demo --service customers-service --task-definition "$TASK" --query service.serviceName --output text
+                    aws ecs wait services-stable --region $AWS_REGION --cluster petclinic-demo --services customers-service
+                    RUNNING=$(aws ecs describe-services --region $AWS_REGION --cluster petclinic-demo --services customers-service --query 'services[0].taskDefinition' --output text)
+                    # The circuit breaker may have rolled back, so check what really runs.
+                    [ "$RUNNING" = "$TASK" ] || { echo "Deployment was rolled back to $RUNNING"; exit 1; }
+                    echo "Production now runs $IMAGE"
+                '''
+            }
+        }
+    }
+    post {
+        always {
+            sh 'docker logout ${ECR_REPO%%/*} || true'
+        }
+    }
+}

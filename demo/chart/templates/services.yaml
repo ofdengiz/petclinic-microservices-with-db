@@ -1,0 +1,86 @@
+{{- range $name, $s := .Values.services }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: {{ if $s.nodePort }}NodePort{{ else }}ClusterIP{{ end }}
+  selector: { app: {{ $name }} }
+  ports:
+    - port: {{ $s.port }}
+      {{- if $s.nodePort }}
+      nodePort: {{ $s.nodePort }}
+      {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: {{ $name }} }
+  template:
+    metadata:
+      labels: { app: {{ $name }} }
+      {{- if eq $name "config-server" }}
+      annotations:
+        checksum/config: {{ ($.Files.Glob "files/config/*").AsConfig | sha256sum }}
+      {{- end }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      {{- with $s.waitFor }}
+      initContainers:
+        {{- range $i, $target := . }}
+        - name: wait-{{ $i }}
+          image: public.ecr.aws/docker/library/busybox:1.37
+          command: ["sh", "-c", "until nc -z -w 2 {{ replace ":" " " $target }}; do echo waiting for {{ $target }}; sleep 2; done"]
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: "{{ required "imageRepo is required" $.Values.imageRepo }}:{{ $name }}-{{ required "imageTag is required" $.Values.imageTag }}"
+          ports:
+            - containerPort: {{ $s.port }}
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: "-XX:MaxRAMPercentage=60"
+            {{- if eq $name "config-server" }}
+            - name: SPRING_PROFILES_ACTIVE
+              value: native
+            - name: SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCH_LOCATIONS
+              value: file:/config-repo
+            {{- else }}
+            - name: SPRING_PROFILES_ACTIVE
+              value: docker,mysql
+            # Pod names cannot be resolved by other pods, so register the pod IP.
+            - name: EUREKA_INSTANCE_PREFERIPADDRESS
+              value: "true"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: petclinic-db, key: password }
+            {{- end }}
+          startupProbe:
+            tcpSocket: { port: {{ $s.port }} }
+            periodSeconds: 5
+            failureThreshold: 48
+          readinessProbe:
+            tcpSocket: { port: {{ $s.port }} }
+          livenessProbe:
+            tcpSocket: { port: {{ $s.port }} }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 400Mi }
+            limits: { memory: 640Mi }
+          {{- if eq $name "config-server" }}
+          volumeMounts:
+            - { name: config, mountPath: /config-repo, readOnly: true }
+          {{- end }}
+      {{- if eq $name "config-server" }}
+      volumes:
+        - name: config
+          configMap: { name: spring-config }
+      {{- end }}
+{{- end }}

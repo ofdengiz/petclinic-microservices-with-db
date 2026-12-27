@@ -1,0 +1,46 @@
+#!/bin/bash
+# Installs Docker, Java, Jenkins and one ready-made pipeline job.
+set -euxo pipefail
+
+dnf install -y docker git fontconfig java-11-amazon-corretto-devel java-21-amazon-corretto-headless
+ln -sfn "$(ls -d /usr/lib/jvm/java-11-amazon-corretto* | head -1)" /opt/java11
+ln -sfn "$(ls -d /usr/lib/jvm/java-21-amazon-corretto* | head -1)" /opt/java21
+systemctl enable --now docker
+
+curl -fsSL -o /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/rpm-stable/jenkins.repo
+rpm --import https://pkg.jenkins.io/rpm-stable/repodata/repomd.xml.key
+dnf install -y jenkins
+usermod -aG docker jenkins
+
+mkdir -p /etc/systemd/system/jenkins.service.d
+cat > /etc/systemd/system/jenkins.service.d/override.conf <<'EOF'
+[Service]
+Environment="JENKINS_JAVA_CMD=/opt/java21/bin/java"
+Environment="ECR_REPO=${repo_url}"
+EOF
+
+curl -fsSL -o /opt/plugin-manager.jar https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/2.17.0/jenkins-plugin-manager-2.17.0.jar
+echo "791f4b82363b6ee5686c180cb203237b4452d25154102caa3c960d662714f497  /opt/plugin-manager.jar" | sha256sum -c
+mkdir -p /var/lib/jenkins/plugins /var/lib/jenkins/init.groovy.d
+/opt/java21/bin/java -jar /opt/plugin-manager.jar --war /usr/share/java/jenkins.war \
+  --plugin-download-directory /var/lib/jenkins/plugins \
+  --plugins workflow-aggregator git junit timestamper pipeline-graph-view
+
+echo "${base64encode(jenkinsfile)}" | base64 -d > /var/lib/jenkins/petclinic.Jenkinsfile
+cat > /var/lib/jenkins/init.groovy.d/job.groovy <<'EOF'
+import jenkins.model.Jenkins
+import org.jenkinsci.plugins.workflow.job.WorkflowJob
+import org.jenkinsci.plugins.workflow.cps.CpsFlowDefinition
+
+def j = Jenkins.get()
+if (j.getItem('petclinic-ci') == null) {
+    def job = j.createProject(WorkflowJob, 'petclinic-ci')
+    job.definition = new CpsFlowDefinition(new File('/var/lib/jenkins/petclinic.Jenkinsfile').text, true)
+    job.save()
+}
+EOF
+chown -R jenkins:jenkins /var/lib/jenkins
+
+systemctl daemon-reload
+systemctl enable --now jenkins
+echo SETUP-COMPLETE

@@ -1,0 +1,14 @@
+# Jenkins sets these two on every deployment.
+imageRepo: ""
+imageTag: ""
+
+# waitFor makes a service start only after the ones it needs.
+services:
+  config-server:     { port: 8888, waitFor: [] }
+  discovery-server:  { port: 8761, waitFor: ["config-server:8888"] }
+  customers-service: { port: 8081, waitFor: ["discovery-server:8761", "mysql-server:3306"] }
+  vets-service:      { port: 8083, waitFor: ["discovery-server:8761", "mysql-server:3306"] }
+  # visits has a foreign key to the pets table, which customers-service creates
+  visits-service:    { port: 8082, waitFor: ["discovery-server:8761", "customers-service:8081"] }
+  api-gateway:       { port: 8080, waitFor: ["discovery-server:8761"], nodePort: 30001 }
+  admin-server:      { port: 9090, waitFor: ["discovery-server:8761"] }
