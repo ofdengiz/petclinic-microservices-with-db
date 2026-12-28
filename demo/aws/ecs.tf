@@ -1,11 +1,10 @@
 # customers-service on ECS Fargate, behind a load balancer.
-# MySQL runs inside the same task to keep the demo small, so its data is lost
-# on every deployment. A real environment would use Amazon RDS (Multi-AZ).
+# Its data is in Amazon RDS (rds.tf), so it survives every deployment.
 
 variable "app_image_tag" {
   type        = string
-  default     = "customers-service-b1"
-  description = "Image for the first deployment. Jenkins deploys the later ones."
+  default     = "customers-service-b7"
+  description = "Image for a new task definition. Jenkins deploys the later ones."
 }
 
 data "aws_caller_identity" "current" {}
@@ -200,28 +199,9 @@ resource "aws_ecs_task_definition" "app" {
 
   container_definitions = jsonencode([
     {
-      name        = "mysql"
-      image       = "public.ecr.aws/docker/library/mysql:5.7"
-      essential   = true
-      environment = [{ name = "MYSQL_DATABASE", value = "petclinic" }]
-      secrets     = [{ name = "MYSQL_ROOT_PASSWORD", valueFrom = aws_secretsmanager_secret.db.arn }]
-      healthCheck = {
-        command     = ["CMD-SHELL", "mysql -h127.0.0.1 -uroot -p\"$MYSQL_ROOT_PASSWORD\" -e 'select 1' petclinic"]
-        interval    = 5
-        timeout     = 3
-        retries     = 10
-        startPeriod = 60
-      }
-      logConfiguration = {
-        logDriver = "awslogs"
-        options   = merge(local.log_options, { awslogs-stream-prefix = "mysql" })
-      }
-    },
-    {
       name         = "customers-service"
       image        = "${aws_ecr_repository.app.repository_url}:${var.app_image_tag}"
       essential    = true
-      dependsOn    = [{ containerName = "mysql", condition = "HEALTHY" }]
       portMappings = [{ containerPort = 8081 }]
       environment = [
         { name = "SERVER_PORT", value = "8081" },
@@ -229,11 +209,13 @@ resource "aws_ecs_task_definition" "app" {
         { name = "EUREKA_CLIENT_ENABLED", value = "false" },
         { name = "SPRING_SLEUTH_SAMPLER_PROBABILITY", value = "0" },
         { name = "SPRING_JPA_HIBERNATE_DDL_AUTO", value = "none" },
-        { name = "SPRING_DATASOURCE_URL", value = "jdbc:mysql://127.0.0.1:3306/petclinic?useSSL=false" },
-        { name = "SPRING_DATASOURCE_USERNAME", value = "root" },
+        { name = "SPRING_DATASOURCE_URL", value = "jdbc:mysql://${aws_db_instance.db.address}:3306/petclinic?sslMode=REQUIRED&enabledTLSProtocols=TLSv1.2" },
+        { name = "SPRING_DATASOURCE_USERNAME", value = aws_db_instance.db.username },
         { name = "SPRING_DATASOURCE_INITIALIZATION_MODE", value = "always" },
         { name = "SPRING_DATASOURCE_SCHEMA", value = "classpath*:db/mysql/schema.sql" },
         { name = "SPRING_DATASOURCE_DATA", value = "classpath*:db/mysql/data.sql" },
+        # schema.sql has one GRANT line that MySQL 8 does not accept and we do not need.
+        { name = "SPRING_DATASOURCE_CONTINUE_ON_ERROR", value = "true" },
       ]
       secrets = [{ name = "SPRING_DATASOURCE_PASSWORD", valueFrom = aws_secretsmanager_secret.db.arn }]
       logConfiguration = {

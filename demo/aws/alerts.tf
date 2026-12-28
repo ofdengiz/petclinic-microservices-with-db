@@ -20,3 +20,24 @@ resource "aws_iam_role_policy" "alerts" {
 output "alerts_topic" {
   value = aws_sns_topic.alerts.arn
 }
+
+# E-mails the team when no healthy ECS task is left behind the load balancer.
+resource "aws_cloudwatch_metric_alarm" "ecs_down" {
+  alarm_name          = "petclinic-demo-customers-service-down"
+  alarm_description   = "customers-service on ECS has no healthy task"
+  namespace           = "AWS/ApplicationELB"
+  metric_name         = "HealthyHostCount"
+  statistic           = "Minimum"
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  period              = 60
+  evaluation_periods  = 2
+  treat_missing_data  = "breaching"
+  alarm_actions       = [aws_sns_topic.alerts.arn]
+  ok_actions          = [aws_sns_topic.alerts.arn]
+
+  dimensions = {
+    LoadBalancer = aws_lb.app.arn_suffix
+    TargetGroup  = aws_lb_target_group.app.arn_suffix
+  }
+}

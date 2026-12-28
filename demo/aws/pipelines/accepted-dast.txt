@@ -1,0 +1,3 @@
+# High-risk DAST results that this old sample app already has.
+# Accepted for the demo only. The real fix is to upgrade the front end.
+Vulnerable JS Library: AngularJS v1.6.4

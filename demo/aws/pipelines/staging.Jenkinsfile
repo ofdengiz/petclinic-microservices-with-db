@@ -34,6 +34,11 @@ pipeline {
                 }
             }
         }
+        stage('DAST Scan') {
+            steps {
+                sh 'bash demo/aws/pipelines/dast-scan.sh petclinic-staging'
+            }
+        }
     }
     // Production starts next and waits for a person to approve it.
     post {
